@@ -6,6 +6,7 @@ import { ArrowUpRight } from 'lucide-react';
 import PostEditor from '@/components/admin/PostEditor';
 import { BTN_SECONDARY, Loading, PageHeader, readError } from '@/components/admin/ui';
 import type { BlogPost } from '@/lib/blog/types';
+import { isPostLive } from '@/lib/blog/status';
 
 export default function EditPostPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -37,7 +38,7 @@ export default function EditPostPage({ params }: { params: Promise<{ id: string 
   return (
     <div>
       <PageHeader prompt={`$ vim ${post.slug}.md`} title="Modifier l'article">
-        {post.published && (
+        {isPostLive(post) && (
           <a href={`/blog/${post.slug}/`} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
             Voir l&apos;article <ArrowUpRight className="w-4 h-4" aria-hidden />
           </a>

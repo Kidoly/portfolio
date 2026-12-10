@@ -4,8 +4,9 @@ import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Plus, Shield } from 'lucide-react';
 import type { BlogPost } from '@/lib/blog/types';
+import { getPostStatus, type PostStatus } from '@/lib/blog/status';
 import { useAdmin } from './AdminLayoutClient';
-import { BTN_PRIMARY, PageHeader, SectionLabel, Stat, Status, formatDate } from '@/components/admin/ui';
+import { BTN_PRIMARY, PageHeader, PostStatusLabel, SectionLabel, Stat, formatDate } from '@/components/admin/ui';
 
 const OAUTH_ERRORS: Record<string, string> = {
   auth_denied: 'Authentification refusée par Authentik.',
@@ -173,13 +174,22 @@ function Dashboard() {
       .catch(() => setComments([]));
   }, []);
 
-  const published = posts?.filter((p) => p.published).length;
+  const withStatus = (status: PostStatus) => posts?.filter((p) => getPostStatus(p) === status);
+  const published = withStatus('published')?.length;
+  const drafts = withStatus('draft')?.length;
+  const scheduled = (withStatus('scheduled') ?? []).sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));
   const pending = comments?.filter((c) => c.status === 'pending').length;
   const recent = posts ? [...posts].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5) : [];
   const firstName = user?.name.split(' ')[0] ?? '';
 
   const shortcuts = [
-    { href: '/admin/posts/', title: 'Articles', text: 'Écrire, modifier et publier les articles du blog.' },
+    {
+      href: '/admin/posts/',
+      title: 'Articles',
+      text: scheduled.length
+        ? `${scheduled.length} article${scheduled.length > 1 ? 's' : ''} planifié${scheduled.length > 1 ? 's' : ''}, prochain en ligne le ${formatDate(scheduled[0].publishedAt, true)}.`
+        : 'Écrire, modifier, publier ou planifier les articles du blog.',
+    },
     {
       href: '/admin/comments/',
       title: 'Commentaires',
@@ -199,7 +209,7 @@ function Dashboard() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-8">
         <Stat value={posts?.length ?? '-'} label="articles" />
         <Stat value={published ?? '-'} label="publiés" />
-        <Stat value={posts && published !== undefined ? posts.length - published : '-'} label="brouillons" />
+        <Stat value={drafts ?? '-'} label="brouillons" />
         <Stat value={pending ?? '-'} label="commentaires en attente" />
       </div>
 
@@ -233,7 +243,7 @@ function Dashboard() {
                 className="group grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_110px_130px] gap-x-5 gap-y-1 items-baseline py-4 border-t border-[#c9c5bd] first:border-t-2 first:border-[#141414] hover:no-underline"
               >
                 <span className="text-[17px] font-semibold truncate group-hover:text-[var(--accent)] transition-colors">{post.title}</span>
-                <Status on={post.published} />
+                <PostStatusLabel post={post} />
                 <span className="font-plex text-[12px] text-[#68655f] col-span-2 sm:col-span-1 sm:text-right">
                   {formatDate(post.updatedAt)}
                 </span>

@@ -4,7 +4,8 @@ import { getAllPosts, savePost, generateSlug, generateId } from '@/lib/blog/post
 import { getReadingTime } from '@/lib/blog/markdown';
 import { authGuard, getRequestUser } from '@/lib/blog/api-auth';
 import { adminLog } from '@/lib/blog/auth';
-import { commitFile } from '@/lib/blog/github';
+import { applyPublication, commitPost, markScheduled, parsePublishedAt } from '@/lib/blog/publication';
+import { getPostStatus } from '@/lib/blog/status';
 import { notifyIndexNow } from '@/lib/indexnow';
 import { BlogPost } from '@/lib/blog/types';
 
@@ -40,6 +41,10 @@ export async function POST(request: NextRequest) {
     if (!title || !content) {
       return NextResponse.json({ error: 'Title and content are required' }, { status: 400 });
     }
+    const publishedAt = parsePublishedAt(body.publishedAt);
+    if (publishedAt === null) {
+      return NextResponse.json({ error: 'Invalid publication date' }, { status: 400 });
+    }
 
     const post: BlogPost = {
       id: generateId(),
@@ -51,31 +56,33 @@ export async function POST(request: NextRequest) {
       tags: tags || [],
       category: category || 'General',
       coverImage: sanitizeImageUrl(coverImage),
-      published: published ?? false,
-      publishedAt: published ? new Date().toISOString() : '',
+      published: false,
+      publishedAt: '',
       updatedAt: new Date().toISOString(),
       readingTime: getReadingTime(content, locale === 'en' ? 'en' : 'fr'),
       locale: locale || 'fr',
       seoTitle: seoTitle || undefined,
       seoDescription: seoDescription || undefined,
     };
+    applyPublication(post, Boolean(published), publishedAt, false);
+    markScheduled(post);
 
     const saved = savePost(post);
+    const status = getPostStatus(saved);
 
     revalidatePath('/blog');
-    if (saved.published) {
+    if (status === 'published') {
       revalidatePath(`/blog/${saved.slug}`);
     }
 
     const user = await getRequestUser(request);
-    adminLog('post.create', user, { id: saved.id, title: saved.title, published: saved.published });
+    adminLog('post.create', user, { id: saved.id, title: saved.title, status, publishedAt: saved.publishedAt || undefined });
 
-    if (saved.published) {
-      commitFile({
-        path: `content/blog/${saved.id}.json`,
-        content: JSON.stringify(saved, null, 2),
-        message: `blog: publish "${saved.title}"`,
-        author: { name: user?.name || user?.username || 'Admin', email: user?.email || 'admin@portfolio' },
+    // A scheduled post is committed and announced when it goes live (lib/blog/scheduler.ts)
+    if (status === 'published') {
+      commitPost(saved, `blog: publish "${saved.title}"`, {
+        name: user?.name || user?.username || 'Admin',
+        email: user?.email || 'admin@portfolio',
       });
       notifyIndexNow([`/blog/${saved.slug}/`, '/blog/']);
     }

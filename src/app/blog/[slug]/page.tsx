@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { getPostBySlug, getPostDescription, getRelatedPosts, getSeoTitle } from '@/lib/blog/posts';
+import { isPostLive } from '@/lib/blog/status';
 import { renderArticle, getReadingTime } from '@/lib/blog/markdown';
 import { formatPostDate } from '@/lib/blog/format';
 import { ArrowUpRight } from 'lucide-react';
@@ -29,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const post = getPostBySlug(slug);
 
-  if (!post || !post.published) {
+  if (!post || !isPostLive(post)) {
     return { title: 'Article non trouvé' };
   }
 
@@ -66,7 +67,7 @@ export default async function BlogPostPage({ params }: Props) {
   const { slug } = await params;
   const post = getPostBySlug(slug);
 
-  if (!post || !post.published) {
+  if (!post || !isPostLive(post)) {
     notFound();
   }
 

@@ -10,8 +10,10 @@ export interface BlogPost {
   category: string;
   coverImage?: string;
   published: boolean;
-  publishedAt: string; // ISO date
+  publishedAt: string; // ISO date, in the future for a scheduled post (see status.ts)
   updatedAt: string; // ISO date
+  /** Scheduled post whose go-live tasks (GitHub commit, IndexNow) have not run yet, see scheduler.ts */
+  scheduled?: boolean;
   wikiPath?: string; // original Wiki.js path
   wikiId?: number; // original Wiki.js page ID
   readingTime?: string;

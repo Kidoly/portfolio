@@ -4,15 +4,30 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { BlogPost } from '@/lib/blog/types';
-import { BTN_PRIMARY, ICON_BTN, Loading, Notice, PageHeader, Status, TAG, formatDate, pill } from '@/components/admin/ui';
+import { getPostStatus, type PostStatus } from '@/lib/blog/status';
+import { BTN_PRIMARY, ICON_BTN, Loading, Notice, PageHeader, PostStatusLabel, TAG, formatDate, pill } from '@/components/admin/ui';
 
-type Filter = 'all' | 'published' | 'draft';
+type Filter = 'all' | PostStatus;
 
 const FILTERS: [Filter, string][] = [
   ['all', 'Tous'],
   ['published', 'Publiés'],
+  ['scheduled', 'Planifiés'],
   ['draft', 'Brouillons'],
 ];
+
+/** What clicking the status does: a draft is published now, a published or scheduled post goes back to draft. */
+const TOGGLE: Record<PostStatus, string> = {
+  draft: 'brouillon, publier maintenant',
+  scheduled: 'planifié, repasser en brouillon',
+  published: 'publié, repasser en brouillon',
+};
+
+function dateLabel(post: BlogPost, status: PostStatus) {
+  if (status === 'published') return `publié le ${formatDate(post.publishedAt)}`;
+  if (status === 'scheduled') return `en ligne le ${formatDate(post.publishedAt, true)}`;
+  return `modifié le ${formatDate(post.updatedAt)}`;
+}
 
 export default function PostsListPage() {
   const [posts, setPosts] = useState<BlogPost[]>([]);
@@ -42,7 +57,7 @@ export default function PostsListPage() {
     const res = await fetch(`/api/admin/posts/${post.id}/`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ published: !post.published }),
+      body: JSON.stringify({ published: getPostStatus(post) === 'draft' }),
     }).catch(() => null);
     if (res?.ok) {
       const updated: BlogPost = await res.json();
@@ -53,15 +68,13 @@ export default function PostsListPage() {
   };
 
   const query = search.trim().toLowerCase();
-  const counts: Record<Filter, number> = {
-    all: posts.length,
-    published: posts.filter((p) => p.published).length,
-    draft: posts.filter((p) => !p.published).length,
-  };
-  const filtered = posts
-    .filter((post) => filter === 'all' || (filter === 'published') === post.published)
-    .filter((post) => !query || [post.title, post.description, post.category, ...post.tags].join(' ').toLowerCase().includes(query))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const rows = posts.map((post) => ({ post, status: getPostStatus(post) }));
+  const counts: Record<Filter, number> = { all: posts.length, published: 0, scheduled: 0, draft: 0 };
+  rows.forEach(({ status }) => counts[status]++);
+  const filtered = rows
+    .filter(({ status }) => filter === 'all' || status === filter)
+    .filter(({ post }) => !query || [post.title, post.description, post.category, ...post.tags].join(' ').toLowerCase().includes(query))
+    .sort((a, b) => b.post.updatedAt.localeCompare(a.post.updatedAt));
 
   return (
     <div>
@@ -118,7 +131,7 @@ export default function PostsListPage() {
               </tr>
             </thead>
             <tbody className="border-y-2 border-[#141414]">
-              {filtered.map((post) => (
+              {filtered.map(({ post, status }) => (
                 <tr key={post.id} className="border-t border-[#c9c5bd] first:border-t-0 align-top">
                   <td className="py-4 pr-5">
                     <Link
@@ -144,21 +157,21 @@ export default function PostsListPage() {
                   <td className="py-4 pr-5">
                     <button
                       onClick={() => handleTogglePublish(post)}
-                      aria-label={`${post.published ? 'publié, repasser en brouillon' : 'brouillon, publier'} « ${post.title} »`}
-                      title={post.published ? 'Repasser en brouillon' : 'Publier'}
+                      aria-label={`${TOGGLE[status]} « ${post.title} »`}
+                      title={status === 'draft' ? 'Publier maintenant' : 'Repasser en brouillon'}
                       className="cursor-pointer border-b border-dashed border-[#c9c5bd] pb-0.5 hover:border-[#141414] transition-colors"
                     >
-                      <Status on={post.published} />
+                      <PostStatusLabel post={post} />
                     </button>
                   </td>
                   <td className="py-4 pr-5">
                     <span className={TAG}>{post.category}</span>
                   </td>
                   <td className="py-4 pr-5 font-plex text-[12px] text-[#68655f] whitespace-nowrap">
-                    {post.published ? `publié le ${formatDate(post.publishedAt)}` : `modifié le ${formatDate(post.updatedAt)}`}
+                    {dateLabel(post, status)}
                   </td>
                   <td className="py-3 text-right whitespace-nowrap">
-                    {post.published && (
+                    {status === 'published' && (
                       <a
                         href={`/blog/${post.slug}/`}
                         target="_blank"

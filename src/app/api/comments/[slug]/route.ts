@@ -6,6 +6,7 @@ import {
   saveComment,
 } from '@/lib/blog/comments';
 import { getPostBySlug } from '@/lib/blog/posts';
+import { isPostLive } from '@/lib/blog/status';
 import { sendCommentNotification } from '@/lib/blog/comment-mailer';
 import { cleanText, createRateLimiter, EMAIL_RE, getClientIp, readJsonBody } from '@/lib/security/request-guard';
 
@@ -54,9 +55,9 @@ export async function POST(
       );
     }
 
-    // Only allow comments on existing, published posts
+    // Only allow comments on existing, published posts (scheduled ones once live)
     const post = getPostBySlug(slug);
-    if (!post || !post.published) {
+    if (!post || !isPostLive(post)) {
       return NextResponse.json({ error: 'Article introuvable.' }, { status: 404 });
     }
 

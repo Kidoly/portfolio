@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { getPostStatus, type PostStatus } from '@/lib/blog/status';
+import type { BlogPost } from '@/lib/blog/types';
 
 /* Back office building blocks, in the site's 4b design (tokens in globals.css): ink on paper,
    square corners, pills for actions, Plex/JetBrains Mono for labels and terminal touches. */
@@ -57,15 +59,19 @@ export function Loading({ dark = false }: { dark?: boolean }) {
   );
 }
 
-/** « ● publié » / « ○ brouillon », the dot is decorative: the word carries the status. */
-export function Status({ on, labels = ['publié', 'brouillon'] }: { on: boolean; labels?: [string, string] }) {
+const POST_STATUS: Record<PostStatus, { label: string; dot: string }> = {
+  published: { label: 'publié', dot: 'bg-[oklch(0.62_0.15_150)]' },
+  scheduled: { label: 'planifié', dot: 'bg-[oklch(0.72_0.14_70)]' },
+  draft: { label: 'brouillon', dot: 'border border-[#68655f]' },
+};
+
+/** « ● publié » / « ● planifié » / « ○ brouillon » of an article. The dot is decorative: the word carries the status. */
+export function PostStatusLabel({ post }: { post: Pick<BlogPost, 'published' | 'publishedAt'> }) {
+  const { label, dot } = POST_STATUS[getPostStatus(post)];
   return (
     <span className="inline-flex items-center gap-1.5 font-mono text-[12px] whitespace-nowrap">
-      <span
-        aria-hidden="true"
-        className={`size-2 rounded-full ${on ? 'bg-[oklch(0.62_0.15_150)]' : 'border border-[#68655f]'}`}
-      />
-      {on ? labels[0] : labels[1]}
+      <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+      {label}
     </span>
   );
 }
