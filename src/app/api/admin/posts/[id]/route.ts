@@ -15,7 +15,9 @@ function sanitizeImageUrl(url: unknown): string | undefined {
   }
 }
 import { adminLog } from '@/lib/blog/auth';
-import { commitFile, deleteFile } from '@/lib/blog/github';
+import { deleteFile } from '@/lib/blog/github';
+import { applyPublication, commitPost, markScheduled, parsePublishedAt } from '@/lib/blog/publication';
+import { getPostStatus, isPostLive } from '@/lib/blog/status';
 import { notifyIndexNow } from '@/lib/indexnow';
 
 // GET /api/admin/posts/[id]
@@ -45,7 +47,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   try {
     const body = await request.json();
-    const before = { published: post.published, slug: post.slug };
+    const before = { live: isPostLive(post), slug: post.slug };
+    const publishedAt = parsePublishedAt(body.publishedAt);
+    if (publishedAt === null) {
+      return NextResponse.json({ error: 'Invalid publication date' }, { status: 400 });
+    }
 
     // Update fields
     if (body.title !== undefined) {
@@ -68,33 +74,31 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (body.seoDescription !== undefined) post.seoDescription = body.seoDescription;
     if (body.canonicalUrl !== undefined) post.canonicalUrl = body.canonicalUrl;
 
-    // Handle publishing
+    // Draft, published now, or published at `publishedAt` (scheduled when in the future)
     if (body.published !== undefined) {
-      if (body.published && !post.published) {
-        post.publishedAt = new Date().toISOString();
-      }
-      post.published = body.published;
+      applyPublication(post, Boolean(body.published), publishedAt, before.live);
     }
+    markScheduled(post);
 
     const saved = savePost(post);
+    const status = getPostStatus(saved);
 
     revalidatePath('/blog');
     revalidatePath(`/blog/${saved.slug}`);
 
     const user = await getRequestUser(request);
-    adminLog('post.update', user, { id: saved.id, title: saved.title, published: saved.published });
+    adminLog('post.update', user, { id: saved.id, title: saved.title, status, publishedAt: saved.publishedAt || undefined });
 
-    if (saved.published) {
-      commitFile({
-        path: `content/blog/${saved.id}.json`,
-        content: JSON.stringify(saved, null, 2),
-        message: `blog: update "${saved.title}"`,
-        author: { name: user?.name || user?.username || 'Admin', email: user?.email || 'admin@portfolio' },
+    // A scheduled post is committed when it goes live (lib/blog/scheduler.ts)
+    if (status === 'published') {
+      commitPost(saved, `blog: ${before.live ? 'update' : 'publish'} "${saved.title}"`, {
+        name: user?.name || user?.username || 'Admin',
+        email: user?.email || 'admin@portfolio',
       });
     }
 
-    // Published, edited, unpublished or moved: the engines recrawl the old and new URLs
-    if (before.published || saved.published) {
+    // Published, edited, unpublished, scheduled or moved: the engines recrawl the old and new URLs
+    if (before.live || status === 'published') {
       notifyIndexNow([`/blog/${before.slug}/`, `/blog/${saved.slug}/`, '/blog/']);
     }
 
@@ -117,7 +121,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   }
 
   revalidatePath('/blog');
-  if (post?.published) notifyIndexNow([`/blog/${post.slug}/`, '/blog/']);
+  if (post && isPostLive(post)) notifyIndexNow([`/blog/${post.slug}/`, '/blog/']);
 
   const user = await getRequestUser(request);
   adminLog('post.delete', user, { id, title: post?.title });

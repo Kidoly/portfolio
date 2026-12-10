@@ -88,6 +88,7 @@ function wikiPageToBlogPost(page: WikiPage, content: string, existingPost?: Blog
     coverImage,
     published: existingPost?.published ?? false, // default to draft on first sync
     publishedAt: existingPost?.publishedAt || page.createdAt,
+    scheduled: existingPost?.scheduled,
     updatedAt: new Date().toISOString(),
     wikiPath: page.path,
     wikiId: page.id,

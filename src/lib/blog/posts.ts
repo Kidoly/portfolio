@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { BlogPost, BlogPostMeta } from './types';
 import { extractExcerpt, getReadingTime, isUsableDescription } from './markdown';
+import { isPostLive } from './status';
 
 const POSTS_DIR = path.join(process.cwd(), 'content', 'blog');
 
@@ -27,8 +28,9 @@ export function getAllPosts(): BlogPost[] {
   );
 }
 
+/** Posts shown on the site: published, scheduled ones only once their date has passed. */
 export function getPublishedPosts(): BlogPost[] {
-  return getAllPosts().filter(p => p.published);
+  return getAllPosts().filter(p => isPostLive(p));
 }
 
 export function getPostBySlug(slug: string): BlogPost | null {
@@ -71,7 +73,7 @@ export function generateId(): string {
 }
 
 export function getPostMeta(post: BlogPost): BlogPostMeta {
-  const { content, contentHtml, wikiPath, wikiId, seoTitle, seoDescription, canonicalUrl, ...meta } = post;
+  const { content, contentHtml, wikiPath, wikiId, seoTitle, seoDescription, canonicalUrl, scheduled, ...meta } = post;
   return meta;
 }
 

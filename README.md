@@ -18,7 +18,7 @@ Live at **[albanmary.com](https://albanmary.com)**
 
 - Bilingual portfolio (FR / EN)
 - Blog with article listing, search, filtering by tags/categories
-- Admin panel to create, edit and manage blog posts
+- Admin panel to create, edit, schedule and manage blog posts
 - Wiki.js integration - sync articles directly from your wiki
 - Auto-generation of metadata (tags, description, SEO) with local analysis or OpenAI
 - Markdown support with code blocks, Wiki.js callouts, images
@@ -36,7 +36,6 @@ npm install
 npm run dev
 ```
 
-This starts both the Next.js dev server and the email backend (via concurrently).  
 App runs on [http://localhost:3000](http://localhost:3000).
 
 ## Environment variables
@@ -58,11 +57,20 @@ GITHUB_STATS_TOKEN=            # GitHub token for the /github/*.svg cards (no sc
 Go to `/admin` and log in. From there you can:
 
 - Create / edit / delete blog posts
-- Toggle publish status
+- Keep a post as draft, publish it now, or schedule it for a date and time
 - Sync articles from Wiki.js
 - Auto-generate tags, description and SEO fields
 
-> Default credentials in dev: `admin` / `admin` (no password hash needed)
+> `ADMIN_PASSWORD_HASH` and `ADMIN_JWT_SECRET` are required, in dev too (`.env.example` shows how to generate the hash).
+
+### Scheduled posts
+
+A scheduled post is a published post whose publication date is in the future. It stays
+out of the site (page, lists, sitemap, RSS, comments) until that date, then shows up on its
+own: pages render per request, no cron needed. A task started with the server
+(`src/instrumentation.ts`) checks every minute and, once the date has passed, runs what a
+manual publication does: commit to GitHub (the repo is public, so never earlier) and ping
+IndexNow. A post that went live while the server was down is handled at the next start.
 
 ## Build & deploy
 

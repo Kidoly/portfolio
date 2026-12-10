@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Cpu, Plus, Sparkles, X } from 'lucide-react';
 import type { BlogPost } from '@/lib/blog/types';
+import { getPostStatus, type PostStatus } from '@/lib/blog/status';
 import { BTN_PRIMARY, BTN_SECONDARY, HINT, INPUT, LABEL, Notice, TAG } from './ui';
 
 /** Same list as the AI prompt (lib/blog/auto-generate.ts), offered as suggestions. */
@@ -27,6 +28,18 @@ type GenState =
 
 const time = (date: Date) => date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
+const STATUSES: [PostStatus, string][] = [
+  ['draft', 'brouillon'],
+  ['published', 'publié'],
+  ['scheduled', 'planifié'],
+];
+
+/** Value of a datetime-local input: the date in the browser's time zone, to the minute. */
+function toLocalInput(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function Counter({ value, max }: { value: string; max: number }) {
   return (
     <span className={value.length > max ? 'text-[var(--accent)]' : undefined}>
@@ -44,7 +57,11 @@ export default function PostEditor({ post, onSave, authorName }: Props) {
   const [tags, setTags] = useState<string[]>(post?.tags || []);
   const [tagInput, setTagInput] = useState('');
   const [coverImage, setCoverImage] = useState(post?.coverImage || '');
-  const [published, setPublished] = useState(post?.published || false);
+  // Published = live now (or kept at its date); scheduled = live from `scheduledAt`, a local date-time
+  const [status, setStatus] = useState<PostStatus>(() => (post ? getPostStatus(post) : 'draft'));
+  const [scheduledAt, setScheduledAt] = useState(() =>
+    post && getPostStatus(post) === 'scheduled' ? toLocalInput(new Date(post.publishedAt)) : ''
+  );
   const [locale, setLocale] = useState<'fr' | 'en'>(post?.locale || 'fr');
   const [seoTitle, setSeoTitle] = useState(post?.seoTitle || '');
   const [seoDescription, setSeoDescription] = useState(post?.seoDescription || '');
@@ -57,7 +74,9 @@ export default function PostEditor({ post, onSave, authorName }: Props) {
   const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
 
   // Unsaved changes: the fields as last saved (or as loaded) against the current ones
-  const snapshot = JSON.stringify([title, slug, content, description, category, tags, coverImage, published, locale, seoTitle, seoDescription, canonicalUrl]);
+  const snapshot = JSON.stringify([
+    title, slug, content, description, category, tags, coverImage, status, status === 'scheduled' && scheduledAt, locale, seoTitle, seoDescription, canonicalUrl,
+  ]);
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
   const dirty = snapshot !== savedSnapshot;
   const canSave = Boolean(title.trim() && content.trim()) && save.kind !== 'saving';
@@ -79,8 +98,28 @@ export default function PostEditor({ post, onSave, authorName }: Props) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  const chooseStatus = (next: PostStatus) => {
+    setStatus(next);
+    if (next === 'scheduled' && !scheduledAt) {
+      // Suggestion: tomorrow morning
+      const date = new Date();
+      date.setDate(date.getDate() + 1);
+      date.setHours(8, 0, 0, 0);
+      setScheduledAt(toLocalInput(date));
+    }
+  };
+
   const handleSave = async () => {
     if (!canSave) return;
+    let publishedAt: string | undefined;
+    if (status === 'scheduled') {
+      const date = new Date(scheduledAt);
+      if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) {
+        setSave({ kind: 'error', message: 'date de publication passée : choisir une date future, ou « publié »' });
+        return;
+      }
+      publishedAt = date.toISOString();
+    }
     const sent = snapshot;
     setSave({ kind: 'saving' });
     try {
@@ -92,7 +131,8 @@ export default function PostEditor({ post, onSave, authorName }: Props) {
         category,
         tags,
         coverImage: coverImage || undefined,
-        published,
+        published: status !== 'draft',
+        publishedAt,
         locale,
         seoTitle: seoTitle || undefined,
         seoDescription: seoDescription || undefined,
@@ -190,22 +230,33 @@ export default function PostEditor({ post, onSave, authorName }: Props) {
       {/* Action bar */}
       <div className="sticky top-0 z-10 bg-[#f3f1ec] border-y-2 border-[#141414] py-3 mb-8 flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
         <div className="flex flex-wrap items-center gap-5">
-          <button
-            role="switch"
-            aria-checked={published}
-            onClick={() => setPublished(!published)}
-            className="inline-flex items-center gap-2.5 cursor-pointer text-[15px] font-semibold"
-          >
-            <span
-              aria-hidden="true"
-              className={`relative w-10 h-[22px] rounded-full transition-colors ${published ? 'bg-[oklch(0.62_0.15_150)]' : 'bg-[#c9c5bd]'}`}
-            >
-              <span
-                className={`absolute top-[3px] left-[3px] size-4 rounded-full bg-white transition-transform ${published ? 'translate-x-[18px]' : ''}`}
-              />
-            </span>
-            Publié
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <div role="group" aria-label="Statut de publication" className="inline-flex border border-[#141414] font-mono text-[12px]">
+              {STATUSES.map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => chooseStatus(key)}
+                  aria-pressed={status === key}
+                  className={`px-2.5 py-1 cursor-pointer transition-colors ${status === key ? 'bg-[#141414] text-[#f3f1ec]' : 'hover:bg-[#e6e3dc]'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {status === 'scheduled' && (
+              <label className="inline-flex items-center gap-2 font-mono text-[12px] text-[#4a4a48]">
+                en ligne le
+                <input
+                  type="datetime-local"
+                  value={scheduledAt}
+                  min={toLocalInput(new Date())}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                  required
+                  className="bg-white/70 border border-[#c9c5bd] px-2 py-[3px] font-mono text-[12px] text-[#141414] outline-none transition-colors focus:border-[#141414]"
+                />
+              </label>
+            )}
+          </div>
           <div role="group" aria-label="Langue de l'article" className="inline-flex border border-[#141414] font-mono text-[12px]">
             {(['fr', 'en'] as const).map((l) => (
               <button
